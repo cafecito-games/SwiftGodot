@@ -24,4 +24,32 @@ if rg -q 'Build/Products/Debug' .github/workflows/release.yml scripts/release sc
     fail "release packaging should not hard-code Debug product paths"
 fi
 
+# Use a small stand-in for the generated Swift API and the real C embed shim.
+# A global strip also removes DWARF from the intermediate objects too early.
+if [[ $(uname -s) == Darwin ]]; then
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    mkdir -p "$work/package/Sources/SwiftGodot"
+    cp Package.distribution.swift "$work/package/Package.swift"
+    cp -R Sources/GDExtension Sources/SwiftGodotEmbed "$work/package/Sources/"
+    echo 'public func probe() -> Int { 42 }' > "$work/package/Sources/SwiftGodot/Probe.swift"
+
+    SWIFT_GODOT_DESTINATION="generic/platform=iOS" \
+    SWIFT_GODOT_DERIVED_DATA="$work/derived" \
+    SWIFT_GODOT_RELEASE_PACKAGE_DIR="$work/build" \
+    SWIFT_GODOT_PREPARED_PACKAGE_DIR="$work/package" \
+        scripts/build-distribution-products
+
+    products="$work/derived/Build/Products/Release-iphoneos"
+    for module in SwiftGodot SwiftGodotEmbed; do
+        binary="$products/PackageFrameworks/$module.framework/$module"
+        xcrun nm -ap "$binary" > "$work/symbols"
+        if grep -Eq ' - [[:xdigit:]]+ [[:xdigit:]]+ +OSO ' "$work/symbols"; then
+            fail "$module still contains object file paths"
+        fi
+        xcrun dwarfdump --debug-info "$products/$module.framework.dSYM" > "$work/debug-info"
+        grep -q DW_TAG_compile_unit "$work/debug-info" || fail "$module lost its dSYM debug information"
+    done
+fi
+
 echo "release build configuration tests passed"

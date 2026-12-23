@@ -1,0 +1,6 @@
+// Process only the linked frameworks. Stripping intermediate objects would
+// remove their DWARF before Xcode generates the framework dSYM.
+FRAMEWORK_STRIP_mh_dylib = YES
+DEPLOYMENT_POSTPROCESSING = $(FRAMEWORK_STRIP_$(MACH_O_TYPE))
+STRIP_INSTALLED_PRODUCT = YES
+STRIP_STYLE = debugging
