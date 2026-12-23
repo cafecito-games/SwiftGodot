@@ -213,8 +213,8 @@ XCFrameworks, compiling `swift-syntax`, compiling the macro target, or
 compiling/linking the consumer. Each phase runs under a watchdog that terminates the
 whole SwiftPM process tree and dumps the active toolchain processes and the phase log
 tail on timeout. The per-phase bound is derived from the `consumer_validation_timeout`
-workflow input (default 25 minutes, minimum 10) and capped at 600 seconds, so the
-watchdog always fires before the workflow's hard timeout kills the step.
+workflow input and capped at 600 seconds. The step accepts 10 to 360 whole minutes
+and defaults to 25. The entire validation job has a separate 60-minute limit.
 
 To diagnose a hosted download stall without rebuilding anything, run the `Release`
 workflow with **Diagnose published SwiftPM binary downloads** enabled. It probes each

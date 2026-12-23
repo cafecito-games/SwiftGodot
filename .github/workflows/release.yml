@@ -31,7 +31,7 @@ on:
         type: boolean
         default: false
       consumer_validation_timeout:
-        description: Minutes allowed for the clean consumer validation before it fails with a diagnostic dump (minimum 10).
+        description: Clean consumer step timeout in whole minutes (10 to 360). The enclosing job has a 60-minute limit.
         required: false
         type: number
         default: 25
@@ -220,8 +220,9 @@ jobs:
         env:
           CONSUMER_VALIDATION_TIMEOUT: ${{ inputs.consumer_validation_timeout }}
         run: |
-          if [[ ! $CONSUMER_VALIDATION_TIMEOUT =~ ^[0-9]+$ || $CONSUMER_VALIDATION_TIMEOUT -lt 10 ]]; then
-            echo "::error title=Invalid timeout::consumer_validation_timeout must be at least 10 minutes."
+          # Require decimal integers both Bash and fromJSON can parse. Actions caps steps at 360 minutes.
+          if [[ ! $CONSUMER_VALIDATION_TIMEOUT =~ ^[1-9][0-9]{1,2}$ || $CONSUMER_VALIDATION_TIMEOUT -gt 360 ]]; then
+            echo "::error title=Invalid timeout::consumer_validation_timeout must be 10 to 360 whole minutes without leading zeros."
             exit 1
           fi
 
@@ -1025,7 +1026,8 @@ jobs:
           path: ${{ runner.temp }}/binary-package-metadata
 
       - name: Resolve and build a clean consumer of the published package
-        timeout-minutes: ${{ inputs.consumer_validation_timeout }}
+        # Dispatch can supply a numeric input as text. The runner requires a number.
+        timeout-minutes: ${{ fromJSON(inputs.consumer_validation_timeout) }}
         env:
           GH_TOKEN: ${{ github.token }}
           SWIFT_GODOT_BINARY_CONSUMER_TIMEOUT_MINUTES: ${{ inputs.consumer_validation_timeout }}
