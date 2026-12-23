@@ -54,6 +54,9 @@ stage_only=${SWIFT_GODOT_STAGE_ONLY:-}
 archs=${SWIFT_GODOT_ARCHS:-}
 
 build_settings=(BUILD_LIBRARY_FOR_DISTRIBUTION=YES)
+if [[ "$configuration" == Release ]]; then
+    build_settings+=(-xcconfig "$PWD/scripts/release-framework.xcconfig")
+fi
 if [[ -n "$archs" ]]; then
     build_settings+=("ARCHS=$archs" ONLY_ACTIVE_ARCH=NO)
 fi
