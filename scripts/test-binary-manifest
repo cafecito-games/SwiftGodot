@@ -43,8 +43,23 @@ rg -q -- '--disable-prefetching' scripts/test-binary-package-consumer || fail "b
 rg -q -- '--enable-prefetching' scripts/test-binary-package-consumer || fail "binary consumer validation must keep prefetching on by default"
 rg -q 'PHASE BEGIN release-asset-verify' scripts/publish-binary-package || fail "publisher must report reachability/checksum failures separately from resolution"
 rg -q 'consumer_validation_timeout' .github/workflows/release.yml || fail "release workflow must expose a configurable consumer validation timeout"
-rg -q 'SWIFT_GODOT_BINARY_CONSUMER_TIMEOUT_MINUTES' .github/workflows/release.yml || fail "release workflow must propagate the validation budget to the consumer watchdog"
-rg -q 'consumer_validation_timeout must be at least 10 minutes' .github/workflows/release.yml || fail "release workflow must reject a consumer validation timeout below 10 minutes"
+# Exercise the prepare step so invalid inputs cannot reach the runner after publication.
+timeout_guard=$(awk '
+    /^      - name: Validate consumer validation timeout$/ { step = 1; next }
+    step && /^      - name:/ { exit }
+    step && /^        run: [|]$/ { body = 1; next }
+    body && !/^          / { exit }
+    body { print }
+' .github/workflows/release.yml)
+[[ -n "$timeout_guard" ]] || fail "missing consumer timeout validation step"
+for minutes in 10 25 37 360; do
+    CONSUMER_VALIDATION_TIMEOUT=$minutes bash -eu -c "$timeout_guard" || fail "rejected valid consumer timeout $minutes"
+done
+for minutes in 9 025 10.5 361; do
+    if CONSUMER_VALIDATION_TIMEOUT=$minutes bash -eu -c "$timeout_guard" >/dev/null; then
+        fail "accepted invalid consumer timeout $minutes"
+    fi
+done
 rg -q 'prefetch: \[enabled, disabled\]' .github/workflows/release.yml || fail "download diagnosis must compare prefetching on and off"
 rg -q 'SWIFT_GODOT_BINARY_CONSUMER_PHASE_TIMEOUT_SECONDS: "180"' .github/workflows/release.yml || fail "download diagnosis must bound each phase below half its step deadline"
 release_line=$(rg -n 'gh release create' scripts/release | cut -d: -f1 | tail -n 1)
@@ -115,7 +130,9 @@ if grep -q 'actions/cache' <<< "$validate_job"; then
 fi
 # The GitHub Actions expression is literal text, not a shell variable.
 # shellcheck disable=SC2016
-grep -qF '        timeout-minutes: ${{ inputs.consumer_validation_timeout }}' <<< "$validate_job" || fail "consumer validation step timeout must come from the consumer_validation_timeout input"
+grep -Fxq '        timeout-minutes: ${{ fromJSON(inputs.consumer_validation_timeout) }}' <<< "$validate_job" || fail "consumer validation must convert the dispatch timeout to a number for the runner"
+# shellcheck disable=SC2016
+grep -Fxq '          SWIFT_GODOT_BINARY_CONSUMER_TIMEOUT_MINUTES: ${{ inputs.consumer_validation_timeout }}' <<< "$validate_job" || fail "the consumer watchdog must receive the same timeout input"
 rg -q 'diff -qr Sources/SwiftGodotMacroLibrary "\$metadata_dir/Sources/SwiftGodotMacroLibrary"' scripts/publish-binary-package || fail "publisher must verify staged macro source bytes"
 
 # The published package declares its own macro-target dependencies, hardcoded in
